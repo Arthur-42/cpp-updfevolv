@@ -7,6 +7,39 @@
 #define UG_VERBOSE 1 
 using namespace std;
 
+// calculate the bin edges for the x axis of the grid
+static inline void x_gridder(double (&bins)[51], double bmin, double bmax)
+{
+    // define the special coarse spacing
+    double xcoarse[6];
+    xcoarse = {log(bmin), log(0.01), log(0.1), log(0.4), log(0.9), log(bmax)};
+    // calculate the size of steps in the subdivisions
+    double stepfine[5];
+    for (int i=0; i<5; i++) {
+        stepfine[i] = (xcoarse[i+1] - xcoarse[i])/10.;
+    }
+    // calculate the bin edges
+    bins[0] = xcoarse[0];
+    int incr = 0;
+    for (int j=0; j<5; j++) {
+        for (int k=0; k<10; k++) {
+            bins[incr+1] = bins[incr] + stepfine[j];
+            incr += 1;
+        }
+    }
+}
+
+// calculate the bin edges fot the kt or q axis of the grid
+static inline void gridder(double (&bins)[51], double bmin, double bmax)
+{
+    double step;
+    double logbmin;
+    logbmin = log(bmin);
+    step = (log(bmax) - logbmin)/50.;
+    for (int i=0; i<51; i++) {
+        bins[i] = logbmin + step * i;
+    }
+}
 
 // constructor
 UpdfGrid::Updfgrid(double xmin, double xmax, double ktmin, double ktmax, double qmin, double qmax)
@@ -27,38 +60,6 @@ UpdfGrid::make_grids(double xmin, double xmax, double ktmin, double ktmax, doubl
     double xbins[51] = {0};
     double ktbins[51] = {0};
     double qbins[51] = {0};
-    // calculate the bin edges for the x axis of the grid
-    inline void x_gridder(double (&bins)[51], double bmin, double bmax)
-    {
-      // define the special coarse spacing
-      double xcoarse[6];
-      xcoarse = {log(bmin), log(0.01), log(0.1), log(0.4), log(0.9), log(bmax)};
-      // calculate the size of steps in the subdivisions
-      double stepfine[5];
-      for (int i=0; i<5; i++) {
-        stepfine[i] = (xcoarse[i+1] - xcoarse[i])/10.;
-      }
-      // calculate the bin edges
-      bins[0] = xcoarse[0];
-      int incr = 0;
-      for (int j=0; j<5; j++) {
-        for (int k=0; k<10; k++) {
-          bins[incr+1] = bins[incr] + stepfine[j];
-          incr += 1;
-        }
-      }
-    }
-    // calculate the bin edges fot the kt or q axis of the grid
-    inline void gridder(double (&bins)[51], double bmin, double bmax)
-    {
-      double step;
-      double logbmin;
-      logbmin = log(bmin);
-      step = (log(bmax) - logbmin)/50.;
-      for (int i=0; i<51; i++) {
-        bins[i] = logbmin + step * i;
-      }
-    }
 
     // calculate the bin edges
     x_gridder(xbins, xmin, xmax);

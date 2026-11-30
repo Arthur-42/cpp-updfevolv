@@ -8,24 +8,20 @@ class AlphaStrong
         // order of computations
         int m_order;
         // tolerance for comparison
-        double m_tol;
+        double m_tol = 1.E-9;
         // quark masses squared
         double m_quarkmasses2[3];
         // a_s(mu20) related
         double m_mu20;      // reference scale
         double m_as0;       // reference value
         // changing during operation
-        int m_regions;
-        double m_starts[4];
-        double m_stops[4];
-        int m_flavs[4];
-        int m_direct;
-        double m_temp_asplus; // for solve_jump
-        double m_temp_mu2;    // for solve_jump
-        // get_jump coefficients
-        double m_coeffs[2][3];
+        int m_regions = 0;
+        double m_starts[4] = {0., 0., 0., 0.};
+        double m_stops[4] = {0., 0., 0., 0.};
+        int m_flavs[4] = {0, 0, 0, 0};
+        int m_direct = 0;
         // did an error occur ?
-        bool m_errorflag;
+        bool m_errorflag = false;
 
         /* methods */
         // to indicate which flavour thresholds are in the way
@@ -35,11 +31,11 @@ class AlphaStrong
         // to get the number of flavours active at the current scale
         int get_nflav(double mu2, bool& ihit);
         // to recalculate a_s at a flavour treshold
-        double do_jump(double asold, double mu2, int nfjump);
-        // to compute the jump in a_s (at a flavour threshold)
-        double get_jump(double asold, double mu2);
-        // function to be solved to get downward jump in flavour
-        double solve_jump(double asmin);
+        double do_jump(double asold, int nfjump);
+        // beta function in powers of a = as/(4*pi)
+        double fbeta(double a, int nflav);
+        // 
+        static double as_jumpup(double asold);
 
     public:
         /* methods */

@@ -1,11 +1,11 @@
 #include "AlphaStrong.h"
-#include "utilities.h"
+#include "utilities1.h"
 #include <cmath>
 #include <algorithm>
 
 
 using std::abs, std::max, std::min, std::log;
-namespace util = utilities;
+namespace util1 = utilities1;
 
 static const double pi = 3.14159265358979;
 
@@ -28,20 +28,9 @@ AlphaStrong::AlphaStrong(int order, double mu20, double as0, double cmass, doubl
     m_order = order;
     m_mu20 = mu20;
     m_as0 = as0;
-    m_quarkmasses2 = {cmass*cmass, bmass*bmass, tmass*tmass};
-    m_tol = 1.E-9 // default QCDNUM value
-    m_regions = 0;
-    m_starts = {0., 0., 0., 0.};
-    m_stops = {0., 0., 0., 0.};
-    m_flavs = {0, 0, 0, 0};
-    m_direct = 0;
-    m_temp_asplus = 0.1;
-    m_temp_mu2 = 10.;
-    m_coeffs = {
-        {0., 2./3., 0.},
-        {14./3., 38./3., 4./9.}
-    };
-    m_errorflag = false;
+    m_quarkmasses2[0] = cmass*cmass;
+    m_quarkmasses2[1] = bmass*bmass;
+    m_quarkmasses2[2] = tmass*tmass;
 }
 
 // to get a_s / 2pi at the desired scale
@@ -73,7 +62,7 @@ double AlphaStrong::running(double mu2)
             // add discontinuity if it's the case
             if(ihit){
                 nfjump = 1;
-                asend = do_jump(asend, rend, nfjump);
+                asend = do_jump(asend, nfjump);
             }
         }
     }
@@ -81,14 +70,14 @@ double AlphaStrong::running(double mu2)
     else{
         asend = m_as0;
         for(int j = 0; j < m_regions; j++){
-            rstart = m_starts[i];
+            rstart = m_starts[j];
             nfdum = get_nflav(rstart, ihit);
             // substract discontinuity if start point at flavour threshold
             if(ihit){
                 nfjump = -1;
-                asend = do_jump(asend, rstart, nfjump);
+                asend = do_jump(asend, nfjump);
             }
-            asend = integrate_beta(rstart, m_stops[i], asend, m_flavs[i]);
+            asend = integrate_beta(rstart, m_stops[j], asend, m_flavs[j]);
         }
     }
 
@@ -109,13 +98,13 @@ void AlphaStrong::get_limits(double mu2ini, double mu2fin)
     int nf1, nf2, n, m;
 
     // no evolution required
-    if(util::lmb_eq(mu2ini, mu2fin, -m_tol)){
+    if(util1::lmb_eq(mu2ini, mu2fin, -m_tol)){
         m_direct = 0; 
         return;
     }
 
     // specify the evolution direction
-    if(util::lmb_lt(mu2ini, mu2fin, -m_tol)) m_direct = 1;
+    if(util1::lmb_lt(mu2ini, mu2fin, -m_tol)) m_direct = 1;
     else m_direct = -1;
 
     // number of flavours at the start and at the end
@@ -185,33 +174,20 @@ double AlphaStrong::integrate_beta(double mu2ini, double mu2fin, double asini, i
 */
 {
     const int nsteps = 10;
-    const double dadrlim = 1.E4;
-    const double C2S3 = 2./3.;
-    const double C38S3 = 38./3.;
-    const double C5033S18 = 5033./18.;
-    const double C325S54 = 325./54.;
+    const double dardlim = 1.E4;
     double dlq, as, xk0, xk1, xk2, xk3, bet;
-
-    // beta function in powers of a = as/(4*pi)
-    inline double fbeta(a){
-        double value = 0;
-        if(m_order > 0) value += - (11. - C2S3*nflav);
-        if(m_order > 1) value += - a * (102. - C38S3.*nflav);
-        if(m_order > 2) value += - (a*a) * (1428.5 - C5033S18*nflav + C325S54*nflav*nflav);
-        return (a*a) * value;
-    }
 
     // RK4 method
     dlq = log(mu2fin/mu2ini)/nsteps;
     as = asini/(4*pi);
     for(int k1=1; k1 <= nsteps; k1++){
-        bet = fbeta(as);
+        bet = fbeta(as, nflav);
         if(bet < -dardlim) return 0.; // error
         xk0 = dlq * bet;
-        xk1 = dlq * fbeta(as+0.5*xk0);
-        xk2 = dlq * fbeta(as+0.5*xk1);
-        xk3 = dlq * fbeta(as+xk2);
-        as = as + 1./6. * (xk0 + 2.*xk1 + 2.xk2 + xk3);
+        xk1 = dlq * fbeta(as+0.5*xk0, nflav);
+        xk2 = dlq * fbeta(as+0.5*xk1, nflav);
+        xk3 = dlq * fbeta(as+xk2, nflav);
+        as = as + 1./6. * (xk0 + 2.*xk1 + 2.*xk2 + xk3);
     }
 
     return as*4.*pi;
@@ -227,9 +203,9 @@ int AlphaStrong::get_nflav(double mu2, bool& ihit)
     int nf = 3;
 
     ihit = false;
-    for(int i=0; <3, i++){
+    for(int i=0; i<3; i++){
         if(mu2 > m_quarkmasses2[i]) nf = 3+i;
-        if(util::lmb_eq(mu2, m_quarkmasses2[i], -m_tol)){
+        if(util1::lmb_eq(mu2, m_quarkmasses2[i], -m_tol)){
             nf = 3+i;
             ihit = true;
         }
@@ -239,72 +215,61 @@ int AlphaStrong::get_nflav(double mu2, bool& ihit)
 }
 
 // to recalculate a_s at a flavour treshold
-double AlphaStrong::do_jump(double asold, double mu2, int nfjump)
+double AlphaStrong::do_jump(double asold, int nfjump)
 /*
     asold  : initial value of a_s
     mu2    : current scale (squared)
     nfjump : magnitude of the flavour jump (+1 or -1)
 */
 {
-    double asnew, minint, maxint;
+    double asnew, minint, maxint, asplus;
 
-    // no jump at LO
-    if(m_order == 1) return asold;
+    // no jump at LO or NLO
+    // when renormalisation and factorisation scales are equal, as we always take here
+    if(m_order <= 2) return asold;
 
     // jump for upward evolution from nf to nf+1
-    if(nfjump == 1) asnew = asold + get_jump(asold, mu2);
+    if(nfjump == 1) asnew = asold + as_jumpup(asold);
     // jump for downward evolution from nf to nf-1
     else if(nfjump == -1){
         // we have to solve as(nf) = as(nf-1) + asjump[as(nf-1)]
         // thus solve_jump(asnew) = asold - asnew - get_jump(asnew) = 0
-        m_temp_asplus = asold;
-        m_temp_mu2 = mu2;
+        asplus = asold;
+        auto solve_jump = [asplus](double asmin){return asplus - asmin - as_jumpup(asmin);};
         // initial guess of the interval of the root
         minint = 0.95 * asold;
         maxint = 1.05 * asold;
         // find the correct bracket if needed
-        util::brackit(&solve_jump, minint, maxint);
+        util1::brackit(&solve_jump, minint, maxint);
         // find root within tolerance 10^-6
-        asnew = util::bisect(&solve_jump, minint, maxint, 1.E-6);
+        asnew = util1::bisect(&solve_jump, minint, maxint, 1.E-6);
     }
 
     return asnew;
 }
 
-// to compute the jump in a_s (at a flavour threshold)
-double AlphaStrong::get_jump(double asold, double mu2)
+// beta function in powers of a = as/(4*pi)
+double AlphaStrong::fbeta(double a, int nflav)
 /*
-    asold : initial value of a_s
-    mu2   : current scale (squared)
+
 */
 {
-    double asini, ajump, asfin, cterm, rterm;
-
-    // no jump at LO
-    if(m_order <= 1) return 0.;
-
-    // formulas for as/4pi
-    asini = asold/(4*pi);
-    ajump = 0.;
-    asfin = asini;
-    for(int n=0; n < (m_order-1); n++){
-        cterm = 0.
-        for(int j=0; j <= n; j++){
-            cterm = cterm + m_coeffs[n][j]*rterm;
-            rterm = 0.;
-        }
-        asfin = asfin*asini;
-        ajump = ajump + asfin*cterm;
-    }
-
-    return ajump*4.*pi;
+    double value = 0.;
+        if(m_order > 0) value += - (11. - (2./3.)*nflav);
+        if(m_order > 1) value += - a * (102. - (38./3.)*nflav);
+        if(m_order > 2) value += - (a*a) * (1428.5 - (5033./18.)*nflav + (325./54.)*nflav*nflav);
+        return (a*a) * value;
 }
 
-// function to be solved to get downward jump in flavour
-double AlphaStrong::solve_jump(double asmin)
+//
+double AlphaStrong::as_jumpup(double asold)
 /*
-    asmin : a_s before the flavour threshold
+
 */
 {
-    return m_temp_asplus - asmin - get_jump(asmin, m_temp_mu2);
+    double asini, asfin;
+    // formulas for as/4pi
+    asini = asold/(4*pi);
+    asfin = asini*asini*asini*(14./3.);
+    return 4*pi*asfin;
 }

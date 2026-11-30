@@ -3,7 +3,8 @@
 #include "nlo_splittings.h"
 #include "nnlo_splittings.h"
 #include "AlphaStrong.h"
-#include "utilities.h"
+#include "utilities1.h"
+#include "utilities2.h"
 #include <cmath>
 #include <algorithm>
 #include <array>
@@ -12,7 +13,8 @@ using std::sqrt, std::log, std::abs, std::max, std::pow, std::exp;
 namespace lo = lo_splittings;
 namespace nlo = nlo_splittings;
 namespace nnlo = nnlo_splittings;
-namespace util = utilities;
+namespace util1 = utilities1;
+namespace util2 = utilities2;
 
 static const double pi = 3.14159265358979;
 static const double aqed = 0.0072973525693; // QED coupling (at mZ)
@@ -255,15 +257,15 @@ double SudakovTables::splitting_integrand(double z, double q, double aijnorm, in
 
     if(q >= m_charmmass){
         nflav = 4;
-        if(util::lmb_eq(q, m_charmmass, -tolerance)) neartresh = true; // relative tolerance, slightly different from the original
+        if(util1::lmb_eq(q, m_charmmass, -tolerance)) neartresh = true; // relative tolerance, slightly different from the original
     }
     if(q >= m_bottommass){
         nflav = 5;
-        if(util::lmb_eq(q, m_bottommass, -tolerance)) neartresh = true;
+        if(util1::lmb_eq(q, m_bottommass, -tolerance)) neartresh = true;
     }
     if(q >= m_topmass){
         nflav = 6;
-        if(util::lmb_eq(q, m_topmass, -tolerance)) neartresh = true;
+        if(util1::lmb_eq(q, m_topmass, -tolerance)) neartresh = true;
     }
 
     // computation of a_s
@@ -521,11 +523,11 @@ double SudakovTables::integrate_splitting(double q2max, double q2min, int branch
     if(q2max != q2min) aijnorm = 10./log(q2max/q2min); 
 
     // lambda expression to keep only the y dependance, for the integration
-    double splitting_lmbd = [q, aijnorm, branchtype, alphas](double y){
+    auto splitting_lmbd = [q, aijnorm, branchtype, alphas](double y){
         return sample_integrand_z(y, q, aijnorm, branchtype, alphas);
     };
 
-    return util::dgadap(0., 1., &splitting_lmbd, eps);
+    return util2::dgadap(0., 1., &splitting_lmbd, eps);
 }
 
 // to get the scale corresponding to a certain value of a sudakov form factor
@@ -541,12 +543,12 @@ double SudakovTables::get_new_scale(double q2min, int itype)
     R = rvec[0];
     if(R == 0) R = 0.0001; // to be amended
 
-    sudlow = util::divdifd(m_sudint[itype], m_scales, tablelength, q2min); // needs to be checked
+    sudlow = util2::divdifd(m_sudint[itype], m_scales, tablelength, q2min); // needs to be checked
     D = -log(R);
     stest = D + sudlow;
     if(stest > m_sudmax[itype]) stest = m_sudmax[itype];
 
-    q2test = util::divdifd(m_scales, m_sudint[itype], tablelength, stest);
+    q2test = util2::divdifd(m_scales, m_sudint[itype], tablelength, stest);
 
     return q2test;
 }

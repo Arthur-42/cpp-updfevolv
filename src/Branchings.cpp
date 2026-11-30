@@ -8,6 +8,19 @@ using namespace std;
 
 static const double PI = 3.141592653589793;
 
+// to draw a gaussian-distributed number using the central limit theorem
+static inline double gaussian_number(double mean, double sigma)
+{
+    double rvec_2[12];
+    double sum = 0;
+    ranlxd(rvec_2, 12);
+
+    for(int i=0; i<12; i++){
+        sum += rvec_2[i];
+    }
+    return mean + sigma * (sum - 6.);
+}
+
 // constructor
 Branchings::Branchings(double (*starting_pdf)(double), double starting_scale, int starting_flavour, 
         double xmin, double xmax, double kt0_min, double kt0_sigma)
@@ -39,19 +52,6 @@ void Branchings::start_the_chain(double (*starting_pdf)(double), int starting_fl
     double xmymin, x0, weigth_x0;
     double rvec[2];
     ranlxd(rvec, 2);
-
-    // to draw a gaussian-distributed number using the central limit theorem
-    inline double gaussian_number(double mean, double sigma)
-    {
-      double rvec_2[12];
-      double sum = 0;
-      ranlxd(rvec_2, 12);
-
-      for(int i=0; i<12; i++){
-        sum += rvec_2[i]; // ranlux doit etre initialise plus tot
-      }
-      return mean + sigma * (sum - 6.);
-    }
 
     // generate intrinsic kt (! different from the original !)
     kt0 = gaussian_number(0., kt0_sigma);
