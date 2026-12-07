@@ -8,6 +8,7 @@
 #include <cmath>
 #include <algorithm>
 #include <array>
+#include <vector>
 
 using std::sqrt, std::log, std::abs, std::max, std::pow, std::exp;
 namespace lo = lo_splittings;
@@ -23,50 +24,29 @@ static const double cos2w = 0.77;  // cos^2(theta_W)
 static const double e2u = 4./9.;   // up quark QED charge squared
 static const double e2d = 1./9.;   // down quark QED charge squared
 static const double t3u = 0.5;     // up quark weak isospin
-static const double t3d = -0.5;   // down quark weak isospin
+static const double t3d = -0.5;    // down quark weak isospin
+static const double uqm = 2.16E-3; // up quark mass [GeV]
+static const double dqm = 4.7E-3;  // down quark mass [GeV]
+static const double sqm = 92.9E-3; // strange quark mass [GeV]
 
-/* branchtypes and itype reference
-0  : g      -> g g
-1  : q      -> g q
-2  : q_i    -> q_i g
-3  : g      -> q q
-4  : q_i    -> qbar_i g
-5  : q_i    -> q_j g  (i neq j)
-6  : q_i    -> qbar_j g  (i neq j)
-7  : uq     -> photon uq
-8  : uq     -> uq photon 
-9  : photon -> uq uq
-10 : dq     -> photon dq
-11 : dq     -> dq photon
-12 : photon -> dq dq
-13 : uq     -> Z uq
-14 : uq     -> uq Z
-15 : Z      -> uq uq
-16 : dq     -> Z dq
-17 : dq     -> dq Z
-18 : Z      -> dq dq
-19 : q      -> W+ q
-20 : q      -> q W+
-21 : W+     -> q q
-22 : q      -> W- q
-23 : q      -> q W-
-24 : W-     -> q q
-25 : q      -> H q
-26 : q      -> q H
-27 : H      -> q q
+/*
+branchtypes : 
+0  : g   -> g g
+1  : q   -> g q
+2  : q_i -> q_i g
+3  : g   -> q q
+4  : q_i -> qbar_i g
+5  : q_i -> q_j g  (i neq j)
+6  : q_i -> qbar_j g  (i neq j)
 
-itype only : 
-28 : g      -> (= 0+3)
-29 : uq     -> (= 1+2+4+5+6+7+8+13+14+19+20+22+23+25+26)
-30 : dq     -> (= 1+2+4+5+6+10+11+16+17+19+20+22+23+25+26)
-31 : photon -> (= 9+12)
-32 : Z      -> (= 15+18)
-
-Note that the remaining initial states are given in 21, 24, 27
+itypes : 
+0-6 : same as branchtypes
+7   : g -> anything (= 0+3)
+8   : q -> anything (= 1+2+4+5+6) 
 */
 
 // constructor
-SudakovTables::SudakovTables(double qmin, double qmax, double eps, AlphaStrong& alphas, 
+SudakovTables::SudakovTables(double qmin, double qmax, double xmin, double eps, AlphaStrong& alphas, 
                              int order, int quordering, bool smbosons, double charmmass =1.27, 
                              double bottommass =4.19, double topmass =172.6, double Wmass =80.36, double Zmass =91.188, 
                              double Hmass =125., double q0ord =1., double zmaxfixed =0.99)
@@ -85,6 +65,7 @@ SudakovTables::SudakovTables(double qmin, double qmax, double eps, AlphaStrong& 
 {
     m_order = order;
     m_qordering = quordering;
+    m_xmin = xmin;
     m_smbosons = smbosons;
     m_charmmass = charmmass;
     m_bottommass = bottommass;
@@ -95,32 +76,33 @@ SudakovTables::SudakovTables(double qmin, double qmax, double eps, AlphaStrong& 
     m_q0ord = q0ord;
     m_zmaxfixed = zmaxfixed;
 
-    filltables(qmin, qmax, eps, alphas);
+    filltables(qmin*qmin, qmax*qmax, eps, alphas);
 }
 
 // to fill the sudakov tables
-void SudakovTables::filltables(double qmin, double qmax, double eps, AlphaStrong& alphas)
+void SudakovTables::filltables(double q2min, double q2max, double eps, AlphaStrong& alphas)
 /*
-    qmin   : lower scale of the table
-    qmax   : upper scale of the table
+    q2min   : lower scale (squared) of the table
+    q2max   : upper scale (squared) of the table
     eps    : precision of the integrations
     alphas : instance of AlphaStrong (the running coupling) to be passed to the splitting function
 */
 {
-    double q2min, q2max;
+    double sc2min, sc2max;
     double x3lmin, x3lmax, x3ldif;
-    double qinlist, temp_sudz, temp_sudint;
+    double qinlist; 
+    double temp_sudz = 0.;
+    double temp_sudint = 0.;
     int nf_light, n_boson;
-    //double power = 1. / (static_cast<double>(tablelength - 1.));
 
-    x3lmin = log(qmin);
-    x3lmax = log(qmax);
+    x3lmin = log(q2min);
+    x3lmax = log(q2max);
     x3ldif = (x3lmax - x3lmin) / (static_cast<double>(tablelength));
 
-    m_scales[0] = q2min;
-    for(int inode = 1; inode < tablelength; inode++)
+    m_scales2[0] = q2min;
+    for(int node = 1; node < tablelength; node++)
     {
-        qinlist = exp(x3lmin + x3ldif * inode);
+        qinlist = exp(x3lmin + x3ldif * node);
         // force first eligible node to heavy quark or boson mass
         nf_light = 3;
         if((qinlist >= m_charmmass) && (nf_light != 4)){
@@ -135,6 +117,7 @@ void SudakovTables::filltables(double qmin, double qmax, double eps, AlphaStrong
             nf_light = 6;
             qnow = m_topmass;
         }
+        // this part will be useful when non-QCD splittings will be added
         n_boson = 1;
         if((qinlist >= m_Wmass) && (n_boson != 3)){
             n_boson = 3;
@@ -149,85 +132,49 @@ void SudakovTables::filltables(double qmin, double qmax, double eps, AlphaStrong
             qnow = m_Hmass;
         }
 
-        m_scales[inode] = qinlist*qinlist;
+        m_scales2[node] = qinlist*qinlist;
     }
 
-    for(int itype = 0; itype < 33; itype++)
+    for(int itype = 0; itype < 9; itype++)
     {
-        q2min = qmin * qmin;
+        sc2min = q2min;
 
         m_sudint[itype][0] = 0.;
         m_sudmin[itype] = 0.;
         m_sudmax[itype] = -9999999.; // default fake value
 
-        if(itype <= 27){
-            q2max = q2min;
-            m_sudz[itype][0] = integrate_splitting(q2max, q2min, itype, eps, alphas);
+        if(itype <= 6){
+            sc2max = sc2min;
+            m_sudz[itype][0] = integrate_splitting(sc2max, sc2min, itype, eps, alphas);
         }
 
-        for(const double& q2now : m_scales)
+        for(int inode=1; inode < tablelength; inode++)
         {
-            q2max = q2now;
+            sc2max = m_scales2[inode];
 
-            if(itype <= 27){
-                temp_sudz = integrate_splitting(q2max, q2min, itype, eps, alphas);
+            if(itype <= 6){
+                temp_sudz = integrate_splitting(sc2max, sc2min, itype, eps, alphas);
                 m_sudz[itype][inode] = temp_sudz;
                 // approximate q integral (a_s fixed after z integration)
-                temp_sudint = m_sudint[itype][inode-1] + temp_sudz * log(q2max/q2min);
+                temp_sudint = m_sudint[itype][inode-1] + temp_sudz * log(sc2max/sc2min);
                 m_sudint[itype][inode] = temp_sudint;
 
-                q2min = q2max;
+                sc2min = sc2max;
 
                 if(temp_sudint > m_sudmax[itype]) m_sudmax[itype] = temp_sudint;
             }
             // gluon initial states
-            else if(itype == 28){
+            else if(itype == 7){
                 m_sudz[itype][inode] = m_sudz[0][inode] + m_sudz[3][inode]; // is it useful ?
                 temp_sudint = m_sudint[0][inode] + m_sudint[3][inode];
                 m_sudint[itype][inode] = temp_sudint;
                 if(temp_sudint < m_sudmin[itype]) m_sudmin[itype] = temp_sudint;
                 if(temp_sudint > m_sudmax[itype]) m_sudmax[itype] = temp_sudint;
             }
-            // up type quark initial states
-            else if(itype == 29){
-                m_sudz[itype][inode] = m_sudz[1][inode] + m_sudz[2][inode] + m_sudz[4][inode] + m_sudz[5][inode]
-                                     + m_sudz[6][inode] + m_sudz[7][inode] + m_sudz[8][inode] + m_sudz[13][inode]
-                                     + m_sudz[14][inode] + m_sudz[19][inode] + m_sudz[20][inode] + m_sudz[22][inode]
-                                     + m_sudz[23][inode] + m_sudz[25][inode] + m_sudz[26][inode]; // is it useful ?
-                temp_sudint = m_sudint[1][inode] + m_sudint[2][inode] + m_sudint[4][inode] + m_sudint[5][inode]
-                            + m_sudint[6][inode] + m_sudint[7][inode] + m_sudint[8][inode] + m_sudint[13][inode]
-                            + m_sudint[14][inode] + m_sudint[19][inode] + m_sudint[20][inode] + m_sudint[22][inode]
-                            + m_sudint[23][inode] + m_sudint[25][inode] + m_sudint[26][inode];
-                m_sudint[itype][inode] = temp_sudint;
-                if(temp_sudint < m_sudmin[itype]) m_sudmin[itype] = temp_sudint;
-                if(temp_sudint > m_sudmax[itype]) m_sudmax[itype] = temp_sudint;
-            }
-            // down type quark initial states
-            else if(itype == 30){
-                m_sudz[itype][inode] = m_sudz[1][inode] + m_sudz[2][inode] + m_sudz[4][inode] + m_sudz[5][inode]
-                                     + m_sudz[6][inode] + m_sudz[10][inode] + m_sudz[11][inode] + m_sudz[16][inode]
-                                     + m_sudz[17][inode] + m_sudz[19][inode] + m_sudz[20][inode] + m_sudz[22][inode]
-                                     + m_sudz[23][inode] + m_sudz[25][inode] + m_sudz[26][inode]; // is it useful ?
-                temp_sudint = m_sudint[1][inode] + m_sudint[2][inode] + m_sudint[4][inode] + m_sudint[5][inode]
-                            + m_sudint[6][inode] + m_sudint[10][inode] + m_sudint[11][inode] + m_sudint[16][inode]
-                            + m_sudint[17][inode] + m_sudint[19][inode] + m_sudint[20][inode] + m_sudint[22][inode]
-                            + m_sudint[23][inode] + m_sudint[25][inode] + m_sudint[26][inode];
-                m_sudint[itype][inode] = temp_sudint;
-                if(temp_sudint < m_sudmin[itype]) m_sudmin[itype] = temp_sudint;
-                if(temp_sudint > m_sudmax[itype]) m_sudmax[itype] = temp_sudint;
-            }
-            // photon initial states
-            else if(itype == 31){
-                m_sudz[itype][inode] = m_sudz[9][inode] + m_sudz[12][inode]; // is it useful ?
-                temp_sudint = m_sudint[9][inode] + m_sudint[12][inode];
-                m_sudint[itype][inode] = temp_sudint;
-                if(temp_sudint < m_sudmin[itype]) m_sudmin[itype] = temp_sudint;
-                if(temp_sudint > m_sudmax[itype]) m_sudmax[itype] = temp_sudint;
-            }
-            // Z boson initial states
-            else if(itype == 32){
-                m_sudz[itype][inode] = m_sudz[15][inode] + m_sudz[18][inode]; // is it useful ?
-                temp_sudint = m_sudint[15][inode] + m_sudint[18][inode];
+            // quark initial states
+            else if(itype == 8){
+                m_sudz[itype][inode] = m_sudz[1][inode] + m_sudz[2][inode] + m_sudz[4][inode] + m_sudz[5][inode] + m_sudz[6][inode];
+                temp_sudint = m_sudint[1][inode] + m_sudint[2][inode] + m_sudint[4][inode] + m_sudint[5][inode] + m_sudint[6][inode];
                 m_sudint[itype][inode] = temp_sudint;
                 if(temp_sudint < m_sudmin[itype]) m_sudmin[itype] = temp_sudint;
                 if(temp_sudint > m_sudmax[itype]) m_sudmax[itype] = temp_sudint;
@@ -236,7 +183,8 @@ void SudakovTables::filltables(double qmin, double qmax, double eps, AlphaStrong
     }
 }
 
-// z times the coupling times the splitting function
+// z times a_s times the splitting function for a given branchtype
+// note that it is already summed on the available final state flavours !
 double SudakovTables::splitting_integrand(double z, double q, double aijnorm, int branchtype, AlphaStrong& alphas)
 /*
     z          : the splitting variable
@@ -268,22 +216,22 @@ double SudakovTables::splitting_integrand(double z, double q, double aijnorm, in
         if(util1::lmb_eq(q, m_topmass, -tolerance)) neartresh = true;
     }
 
-    // computation of a_s
+    // computation of a_s / 2pi
     switch (m_qordering)
     {
         // angular ordering, dynamical 
         case 0:   
-            as1 = alphas.running(q*q*(1.-z)*(1.-z));
+            as1 = alphas.running(q*q*(1.-z)*(1.-z)) / (2*pi);
             break;
         
         // virtuality ordering, dynamical !!! error in the original
         case 1:   
-            as1 = alphas.running(q*q*(1.-z));
+            as1 = alphas.running(q*q*(1.-z)) / (2*pi);
             break;
 
         // angular ordering, fixed in alpha_s
-        case 0:   
-            as1 = alphas.running(q*q);
+        case 2:   
+            as1 = alphas.running(q*q) / (2*pi);
             break;
     }
 
@@ -422,57 +370,13 @@ double SudakovTables::splitting_integrand(double z, double q, double aijnorm, in
                 }
             }
             break;
-
-        // q_i -> boson + q
-        // 7/10: photon & u/d ; 13/16: Z & u/d ; 19: W+ ; 22: W- ; 25: H
-        case 7: case 10: case 13: case 16: case 19: case 22: case 25:
-            if(m_smbosons) psplit = lo::dqedP0GFA(z);
-            break;
-
-        // q_i -> q + boson
-        // 8/11: photon & u/d ; 14/17: Z & u/d ; 20: W+ ; 23: W- ; 26: H
-        case 8: case 11: case 14: case 17: case 20: case 23: case 26:
-            if(m_smbosons) psplit = lo::dqedP0FFR(z) * lo::dqcP0FFS(z);
-            break;
-
-        // boson -> q q
-        // 9/12: photon & u/d ; 15/18: Z & u/d ; 21: W+ ; 24: W- ; 27: H
-        case 9: case 12: case 15: case 18: case 21: case 24: case 27:
-            if(m_smbosons) psplit = lo::dqedP0FGA(z);
-            break;
     }
 
     // Ievol = 1 in the original
     psplit = psplit * z;
 
     // putting the correct prefactors 
-    if(branchtype <= 6){
-        integrand = as1 * psplit;
-    }
-    // photon & up type quark
-    else if((branchtype >= 7) && (branchtype <= 9)){
-        integrand = aqed * e2u * psplit / (2*pi); // is it correct ?
-    }
-    // photon & down type quark
-    else if((branchtype >= 10) && (branchtype <= 12)){
-        integrand = aqed * e2d * psplit / (2*pi); // is it correct ?
-    }
-    // Z & up type quark
-    else if((branchtype >= 12) && (branchtype <= 15)){
-        integrand = (aqed / (4.*sin2w*cos2w)) * (psplit / (2*pi)) * ((t3u - 2.*sin2w)*(t3u - 2.*sin2w) + t3u*t3u);
-    }
-    // Z & down type quark
-    else if((branchtype >= 16) && (branchtype <= 18)){
-        integrand = (aqed / (4.*sin2w*cos2w)) * (psplit / (2*pi)) * ((t3d - 2.*sin2w)*(t3d - 2.*sin2w) + t3d*t3d);
-    }
-    // W+/-
-    else if((branchtype >= 19) && (branchtype <= 24)){
-        integrand = (aqed / (4.*sin2w)) * (psplit / (2*pi));
-    }
-    // H
-    else if((branchtype >= 25) && (branchtype <= 27)){
-        integrand = aqed * psplit / (2*pi);
-    }
+    integrand = as1 * psplit;
 
     return integrand;
 }
@@ -536,19 +440,246 @@ double SudakovTables::get_new_scale(double q2min, int itype)
 
 */
 {
-    double R, sudlow, D, stest, q2test;
+    double R, sudlow, D, stest, q2test, coupling;
+    int itype;
     double rvec[1];
     ranlxd(rvec, 1);
 
     R = rvec[0];
     if(R == 0) R = 0.0001; // to be amended
 
-    sudlow = util2::divdifd(m_sudint[itype], m_scales, tablelength, q2min); // needs to be checked
+    sudlow = util2::divdifd(m_sudint[itype], m_scales2, tablelength, q2min); // needs to be checked
     D = -log(R);
     stest = D + sudlow;
     if(stest > m_sudmax[itype]) stest = m_sudmax[itype];
 
-    q2test = util2::divdifd(m_scales, m_sudint[itype], tablelength, stest);
+    q2test = util2::divdifd(m_scales2, m_sudint[itype], tablelength, stest);
 
     return q2test;
+}
+
+// to get the number of active quark flavour at given scale
+int SudakovTables::get_nflav(double mu2)
+/*
+
+*/
+{
+    double q; 
+    int nflav = 3;
+    q = sqrt(mu2);
+
+    if(q >= m_charmmass){
+        nflav = 4;
+    }
+    if(q >= m_bottommass){
+        nflav = 5;
+    }
+    if(q >= m_topmass){
+        nflav = 6;
+    }
+    return nflav;
+}
+
+// to get the flavour of the new parton from a branching
+int SudakovTables::get_new_flavour(int partype, double mu2, int& branchtype)
+/*
+
+*/
+{
+    int itype, new_flavour, nflav;
+    double total_from_q, total_from_g;
+    double thr_g_to_gg;
+    double thr_q_to_gq, thr_qi_to_qig, thr_qi_to_qbarig, thr_qi_to_qjg;
+    double branch_trigger, flavour_trigger;
+    double thr_d, thr_ad, thr_u, thr_au, thr_s, thr_as, thr_c, thr_ac, thr_b, thr_ab, thr_t, denom;
+    double thr_1, thr_2, thr_3, thr_4;
+    double rvec[2];
+    ranlxd(rvec, 2);
+
+    switch (partype)
+    {
+    // gluon initial state
+    case 0:  
+        itype = 7;
+        // integral along z of all the splittings from a gluon
+        total_from_g = util2::divdifd(m_sudz[itype], m_scales2, tablelength, mu2);
+        // (cumulative) ratios of the different kind of splittings
+        // here only one threshold is needed
+        thr_g_to_gg = util2::divdifd(m_sudz[0], m_scales2, tablelength, mu2) / total_from_g;
+        // choice of the branching type
+        branch_trigger = rvec[0];
+        if(branch_trigger < thr_g_to_gg){ // g -> gg  
+            branchtype = 0; 
+            // the next parton is a gluon
+            new_flavour = 0;
+        }
+        else{ // g -> qq
+            branchtype = 3;
+            // the next parton is a quark, but wich one ?
+            nflav = get_nflav(mu2);
+            denom = 2.*nflav;
+            // (cumulative) ratios for the different kinds of quarks
+            thr_d = 1./denom;
+            thr_ad = thr_d + 1./denom;
+            thr_u = thr_ad + 1./denom;
+            thr_au = thr_u + 1./denom;
+            thr_s = thr_au + 1./denom;
+            if(nflav >= 4){
+                thr_as = thr_s + 1./denom;
+                thr_c = thr_as + 1./denom;
+            }
+            else{
+                thr_as = 1.;
+                thr_c = 0.;
+            }
+            if(nflav >= 5){
+                thr_ac = thr_c + 1./denom;
+                thr_b = thr_ac + 1./denom;
+            }
+            else{
+                thr_ac = 1.;
+                thr_b = 0.;
+            }
+            if(nflav >= 6){
+                thr_ab = thr_b + 1./denom;
+                thr_t = thr_ab + 1./denom;
+            }
+            else{
+                thr_ab = 1.;
+                thr_t = 0.;
+            }
+            // choice of the quark/antiquark
+            // notice that inactive flavours are never considered as [0, 1] is covered before
+            flavour_trigger = rvec[1];
+            if(flavour_trigger < thr_d) new_flavour = 1;
+            else if(flavour_trigger < thr_ad) new_flavour = -1;
+            else if(flavour_trigger < thr_u) new_flavour = 2;
+            else if(flavour_trigger < thr_au) new_flavour = -2;
+            else if(flavour_trigger < thr_s) new_flavour = 3;
+            else if(flavour_trigger < thr_as) new_flavour = -3;
+            else if(flavour_trigger < thr_c) new_flavour = 4;
+            else if(flavour_trigger < thr_ac) new_flavour = -4;
+            else if(flavour_trigger < thr_b) new_flavour = 5;
+            else if(flavour_trigger < thr_ab) new_flavour = -5;
+            else if(flavour_trigger < thr_t) new_flavour = 6;
+            else new_flavour = -6;
+        }
+        break;
+
+    // quark initial state
+    default: 
+        itype = 8;
+        // integral along z of all the splittings from a quark
+        total_from_q = util2::divdifd(m_sudz[itype], m_scales2, tablelength, mu2);
+        // (cumulative) ratios of the different kind of splittings
+        thr_q_to_gq = util2::divdifd(m_sudz[1], m_scales2, tablelength, mu2) / total_from_q;
+        thr_qi_to_qig = thr_q_to_gq + util2::divdifd(m_sudz[2], m_scales2, tablelength, mu2) / total_from_q;
+        thr_qi_to_qbarig = thr_qi_to_qig + util2::divdifd(m_sudz[4], m_scales2, tablelength, mu2) / total_from_q;
+        thr_qi_to_qjg = thr_qi_to_qbarig + util2::divdifd(m_sudz[5], m_scales2, tablelength, mu2) / total_from_q;
+        // choice of the branching type
+        branch_trigger = rvec[0];
+        if(branch_trigger < thr_q_to_gq){ // q -> g q
+            branchtype = 1;
+            // the next parton is a gluon
+            new_flavour = 0;
+        }
+        else if(branch_trigger < thr_qi_to_qig){ // q_i -> q_i g
+            branchtype = 2;
+            // the next parton keeps the same flavour
+            new_flavour = partype;
+        }
+        else if(branch_trigger < thr_qi_to_qbarig){ // q_i -> qbar_i g
+            branchtype = 4;
+            // the next parton's flavour flips sign
+            new_flavour = -partype;
+        }
+        else if(branch_trigger < thr_qi_to_qjg){ // q_i -> q_j g (j neq i)
+            branchtype = 5;
+            // the next parton is a different quark of the same sign, but which one ?
+            std::vector<int> available_flavours({1,2,3});
+            int flavour_sign = 1;
+            if (partype < 0) flavour_sign = -1;
+            // lists the available flavours (in absolute value)
+            nflav = get_nflav(mu2);
+            if(nflav >= 4) available_flavours.push_back(4);
+            else available_flavours.push_back(20); // should never be accessed, but put here by precaution
+            if(nflav >= 5) available_flavours.push_back(5);
+            else available_flavours.push_back(20);
+            if(nflav == 6) available_flavours.push_back(6);
+            else available_flavours.push_back(20);
+            // the flavour of the current parton must not be available
+            available_flavours.erase(abs(partype) - 1);
+            // (cumulative) ratios for the different kinds of quark
+            thr_1 = 1./static_cast<double>(nflav - 1);
+            if(nflav >= 4) thr_2 = thr_1 + 1./(static_cast<double>(nflav - 1));
+            else thr_2 = 1.;
+            if(nflav >= 5) thr_3 = thr_2 + 1./(static_cast<double>(nflav - 1));
+            else thr_3 = 1.;
+            if(nflav == 6) thr_4 = thr_3 + 1./(static_cast<double>(nflav - 1));
+            else thr_4 = 1.;
+            // choice of the quark
+            flavour_trigger = rvec[1];
+            if(flavour_trigger < thr_1) new_flavour = available_flavours[0];
+            else if(flavour_trigger < thr_2) new_flavour = available_flavours[1];
+            else if(flavour_trigger < thr_3) new_flavour = available_flavours[2];
+            else if(flavour_trigger < thr_4) new_flavour = available_flavours[3];
+            else new_flavour = available_flavours[4];
+            // correct sign
+            new_flavour = flavour_sign*new_flavour;
+        }
+        else{ // q_i -> qbar_j g (j neq i)
+            branchtype = 6;
+            // the next parton is a different quark of the opposite sign, but which one ?
+            std::vector<int> available_flavours({1,2,3});
+            int flavour_sign = -1;
+            if (partype < 0) flavour_sign = 1;
+            // lists the available flavours (in absolute value)
+            nflav = get_nflav(mu2);
+            if(nflav >= 4) available_flavours.push_back(4);
+            else available_flavours.push_back(20); // should never be accessed, but put here by precaution
+            if(nflav >= 5) available_flavours.push_back(5);
+            else available_flavours.push_back(20);
+            if(nflav == 6) available_flavours.push_back(6);
+            else available_flavours.push_back(20);
+            // the flavour of the current parton must not be available
+            available_flavours.erase(abs(partype) - 1);
+            // (cumulative) ratios for the different kinds of quark
+            thr_1 = 1./static_cast<double>(nflav - 1);
+            if(nflav >= 4) thr_2 = thr_1 + 1./(static_cast<double>(nflav - 1));
+            else thr_2 = 1.;
+            if(nflav >= 5) thr_3 = thr_2 + 1./(static_cast<double>(nflav - 1));
+            else thr_3 = 1.;
+            if(nflav == 6) thr_4 = thr_3 + 1./(static_cast<double>(nflav - 1));
+            else thr_4 = 1.;
+            // choice of the quark
+            flavour_trigger = rvec[1];
+            if(flavour_trigger < thr_1) new_flavour = available_flavours[0];
+            else if(flavour_trigger < thr_2) new_flavour = available_flavours[1];
+            else if(flavour_trigger < thr_3) new_flavour = available_flavours[2];
+            else if(flavour_trigger < thr_4) new_flavour = available_flavours[3];
+            else new_flavour = available_flavours[4];
+            // correct sign
+            new_flavour = flavour_sign*new_flavour;
+        }
+        break;
+    }
+
+    return new_flavour;
+}
+
+// to get the weight for the splitting variable generation
+double SudakovTables::get_splitting_weight(double z, int branchtype, double mu2, AlphaStrong& alphas)
+/*
+
+*/
+{
+    double wnum, wdenom;
+    wnum = splitting_integrand(z, sqrt(mu2), 10., branchtype, alphas);
+    wdenom = util2::divdifd(m_sudz[branchtype], m_scales2, tablelength, mu2);
+
+    return wnum/wdenom;
+    /* Note that in the case of a final state with multiple quark flavours possible,
+       splitting_integrand comes with an unwelcome flavour factor (from the summation on 
+       those available quark flavours). But this factor is also present in wdenom, 
+       so the two cancel and we indeed get the correct expression here */
 }

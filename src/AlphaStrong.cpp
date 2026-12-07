@@ -3,9 +3,11 @@
 #include <cmath>
 #include <algorithm>
 
-
 using std::abs, std::max, std::min, std::log;
 namespace util1 = utilities1;
+
+// the minimal allowed scale to evolve to ; a_s is freezed below this
+#define minscale2 1.
 
 static const double pi = 3.14159265358979;
 
@@ -39,12 +41,16 @@ double AlphaStrong::running(double mu2)
     mu2 : the desired scale (squared)
 */
 {
-    double asend, rend, rstart;
+    double asend, rend, rstart, scale2;
     bool ihit = false;
     int nfdum, nfjump;
 
+    scale2 = mu2;
+    // freeze the value of a_s below minscale 2
+    if(mu2 < minscale2) scale2 = minscale2;
+
     // get evolution limits
-    get_limits(m_mu20, mu2);
+    get_limits(m_mu20, scale2);
 
     // nothing to evolve 
     if(m_direct == 0){
@@ -81,8 +87,7 @@ double AlphaStrong::running(double mu2)
         }
     }
 
-    // unlike the original, we return a_s / 2pi
-    return asend/(2.*pi);
+    return asend;
 }
 
 // to indicate which flavour thresholds are in the way
@@ -138,7 +143,7 @@ void AlphaStrong::get_limits(double mu2ini, double mu2fin)
     }
     else{
     // downward evolution
-    // is the start poin is at a flavour threshold, nf1 -> nf1-1
+    // is the start point is at a flavour threshold, nf1 -> nf1-1
         if(ihit1) nf1 = nf1-1;
         m = 0;
         for(int i = nf1; i >= nf2; i--){ 
@@ -204,9 +209,9 @@ int AlphaStrong::get_nflav(double mu2, bool& ihit)
 
     ihit = false;
     for(int i=0; i<3; i++){
-        if(mu2 > m_quarkmasses2[i]) nf = 3+i;
+        if(mu2 > m_quarkmasses2[i]) nf = 4+i; // if we're higher than i=0, we're already at nf >= 4
         if(util1::lmb_eq(mu2, m_quarkmasses2[i], -m_tol)){
-            nf = 3+i;
+            nf = 4+i;
             ihit = true;
         }
     }

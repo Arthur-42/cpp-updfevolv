@@ -1,6 +1,7 @@
 #include "Branchings.h"
-#include "UpdfGrid.h"
+#include "AlphaStrong.h"
 #include "SudakovTables.h"
+#include "UpdfGrid.h"
 #include <cmath>
 
 #define BR_VERBOSE 1
@@ -22,16 +23,21 @@ static inline double gaussian_number(double mean, double sigma)
 }
 
 // constructor
-Branchings::Branchings(double (*starting_pdf)(double), double starting_scale, int starting_flavour, 
-        double xmin, double xmax, double kt0_min, double kt0_sigma)
+Branchings::Branchings(double (*starting_pdf)(double), int qordering, double q0ord, double zmaxfixed, 
+                double starting_scale, double max_scale, int starting_flavour, 
+                double xmin, double xmax, double kt0_min, double kt0_sigma)
 /* 
     parameters to be passed to start_the_chain 
 */
 {
     // initialise internal variables
+    m_qordering = qordering;
+    m_q0ord = m_q0ord;
+    m_zmaxfixed = zmaxfixed;
     m_xmin = max(1.e-7, xmin);
     m_xmax = xmax;
     m_starting_scale = starting_scale;
+    m_max_scale2 = max_scale*max_scale;
     // call start_the_chain
     start_the_chain(&starting_pdf, starting_flavour, kt0_min, kt0_sigma); // vérifier la syntaxe
 }
@@ -70,63 +76,80 @@ void Branchings::start_the_chain(double (*starting_pdf)(double), int starting_fl
     // write data to m_parton
     m_parton.x = x0;
     m_parton.weight = weigth_x0;
-    m_parton.scale = m_starting_scale;
     m_parton.flavour = starting_flavour;
 }
 
 // 
-void Branchings::evolution(UpdfGrid& grids)
-/* &grids : reference to the instance of UpdfGrid holding the grids */
-{
-    
-}
-
-//
-double Branchings::generate_next_scale(double q2min, int flavour, SudakovTables& stables)
-/*
-
+void Branchings::evolution(UpfGrid& grids, SudakovTables& stables, AlphaStrong& alphas)
+/* 
+    &grids : reference to the instance of UpdfGrid holding the grids 
 */
 {
-    int itype;
-    double q2new;
+    /*
+    get new scale
+    put old parton in grid
+    get new flavour
+    get new z
+    calculate the rest
+    */
+    double oldscale2, newscale2, zmin, zmax, z, weightz, theta, kt;
+    int flavour, itype, branchtype;
+    double rvec[1];
 
-    switch (flavour)
-    {
-    // gluon initial state
-    case 0:  
-        itype = 28;
-        break;
-    // up type quark initial state
-    case -2: case 2: case -4: case 4: case -6: case 6: 
-        itype = 29;
-        break;
-    // down type quark initial state
-    case -1: case 1: case -3: case 3: case -5: case 5:
-        itype = 30;
-        break;
-    // photon initial state
-    case 7:
-        itype = 31;
-        break;
-    // Z initial state
-    case 8:
-        itype = 32;
-        break;
-    // W+ initial state
-    case 9:
-        itype = 21;
-        break;
-    // W- initial state
-    case 10:
-        itype = 24;
-        break;
-    // H initial state
-    case 11:
-        itype = 27;
-        break;
+    if(m_qordering == 0) zmax = 1. - m_q0ord/sqrt(mu2);
+    else if(m_qordering == 1) zmax = 1. - (m_q0ord*m_q0ord)/mu2;
+    else  zmax = m_zmaxfixed; // assumed m_qordering == 2
+
+    oldscale2 = m_starting_scale*m_starting_scale;
+    newscale2 = m_starting_scale*m_starting_scale;
+    flavour = m_parton.flavour;
+
+    while (newscale2 < m_max_scale) {
+        branchtype = -1;
+        weightz = m_parton.weight;
+
+        // get the scale of the next branching
+        switch (flavour) 
+        {
+            // gluon initial state
+            case 0:  
+                itype = 7; break;
+            // quark initial state
+            default:
+                itype = 8; break;
+        }
+        newscale2 = stables.get_new_scale(oldscale2, itype);
+
+        // put the pre-branching parton in the grids
+        grids.add_parton(m_parton, oldscale2, newscale2);
+
+        // get the flavour of the post-branching parton, and the branching type (by reference)
+        flavour = stables.get_new_flavour(flavour, newscale2, branchtype);
+
+        // generate the new splitting variable z and its weight
+        zmin = m_xmin/(m_parton.x);
+        ranlxd(rvec, 1);
+        // generate z following 1/(1-z) with importance sampling
+        z = 1. - (1. - zmin) * pow(((1.-zmax)/(1.-zmin)), rvec[0]);
+        weightz = log((1.-zmin)/(1.-zmax)) * (1.-z);
+        // correct the weight depending on the normalised splitting function
+        weightz = weightz * stables.get_splitting_weight(z, branchtype, newscale2, alphas);
+
+        // calculate new kt
+        if(m_qordering == 1) kt = sqrt(newscale2) * sqrt(1.-z); // virtual ordering
+        else kt = sqrt(newscale2) * (1.-z); // angular ordering
+
+        // save new data
+        ranlxd(rvec, 1);
+        theta = 2*PI*rvec[0];
+        m_parton.ktx += kt * cos(theta);
+        m_parton.kty += kt * sin(theta);
+        m_parton.x = m_parton.x * z;
+        m_parton.weight = m_parton.weight * weightz;
+        m_parton.flavour = flavour;
+        // don't evolve for x < x_xmin
+        if(m_parton.x < m_xmin) break;
     }
-
-    q2new = stables.get_new_scale(q2min, itype);
-
-    return q2new;
+    // ADD CHECKS
 }
+

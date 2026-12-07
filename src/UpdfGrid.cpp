@@ -5,7 +5,7 @@
 #include "TFile.h"
 
 #define UG_VERBOSE 1 
-using namespace std;
+using std::log;
 
 // calculate the bin edges for the x axis of the grid
 static inline void x_gridder(double (&bins)[51], double bmin, double bmax)
@@ -47,24 +47,36 @@ UpdfGrid::Updfgrid(double xmin, double xmax, double ktmin, double ktmax, double 
     parameters to be passed to make_grids  
 */
 {
-    make_grids(xmin, xmax, ktmin, ktmax, qmin, qmax);
+    make_grids(xmin, xmax, ktmin, ktmax, qmin*qmin, qmax*qmax);
 }
 
 // to build the grids
-UpdfGrid::make_grids(double xmin, double xmax, double ktmin, double ktmax, double qmin, double qmax)
+void UpdfGrid::make_grids(double xmin, double xmax, double ktmin, double ktmax, double q2min, double q2max)
 /* 
     (x/kt/q)min : lower bound for the (x/kt/scale) axis of the grid 
     (x/kt/q)max : upper bound for the (x/kt/scale) axis of the grid
 */
 {
-    double xbins[51] = {0};
-    double ktbins[51] = {0};
-    double qbins[51] = {0};
+    double xbins[51] = {0.};
+    double ktbins[51] = {0.};
+    double q2bins[51] = {0.};
+    double q2binmids[51] = {0.};
 
     // calculate the bin edges
     x_gridder(xbins, xmin, xmax);
     gridder(ktbins, ktmin, ktmax);
-    gridder(qbins, qmin, qmax);
+    gridder(q2bins, q2min, q2max);
+    /* note that the q axis works a bit differently : the bin [q2_i, q2_i+1] 
+      (= [log(q_i^2), log(q_i+1^2)]) holds the density of partons up to the scale q_i */
+
+    // calculate the bin centers for the q2 axis
+    for (int i=0; i<50; i++) {
+      q2binmids[i] = (q2bins[i] + q2bins[i+1])/2.;
+    }
+    q2binmids[50] = q2bins[50] + 0.1; // add 1 value in the overflow
+
+    m_q2bins = q2bins;
+    m_q2binmids = q2binmids;
 
     // construct the 3d-grids
     *gluongrid = new("gluon_grid","gluons;x;kt;q",50,xbins,50,ktbins,50,qbins);
@@ -80,69 +92,73 @@ UpdfGrid::make_grids(double xmin, double xmax, double ktmin, double ktmax, doubl
     *abottomgrid = new("abottom_grid","anti-bottoms;x;kt;q",50,xbins,50,ktbins,50,qbins);
     *topgrid = new("top_grid","anti-tops;x;kt;q",50,xbins,50,ktbins,50,qbins);
     *atopgrid = new("atop_grid","anti-tops;x;kt;q",50,xbins,50,ktbins,50,qbins);
-    *photongrid = new("photon_grid","photons;x;kt;q",50,xbins,50,ktbins,50,qbins);
+    /**photongrid = new("photon_grid","photons;x;kt;q",50,xbins,50,ktbins,50,qbins);
     *Zgrid = new("Z_grid","Zs;x;kt;q",50,xbins,50,ktbins,50,qbins);
     *Wminusgrid = new("Wminus_grid","Wminuss;x;kt;q",50,xbins,50,ktbins,50,qbins);
     *Wplusgrid = new("Wplus_grid","Wpluss;x;kt;q",50,xbins,50,ktbins,50,qbins);
-    *Higgsgrid = new("Higgs_grid","Higgss;x;kt;q",50,xbins,50,ktbins,50,qbins);
+    *Higgsgrid = new("Higgs_grid","Higgss;x;kt;q",50,xbins,50,ktbins,50,qbins);*/
 }
 
 // to fill the grids
-UpdfGrid::add_event(parton event)
-/* 
-    event : parton whose data is to be stored in one of the grids 
+void UpdfGrid::add_parton(parton part, double q2old, double q2next)
+/*
+
 */
 {
-    double ktx, kty, x, kt2, weight, scale;
-    int flavour;
+    double ktx, kty, lx, lkt2, weightl, lq2;
+    double lq2old, lq2next;
+    int flavour, ind;
 
-    // get the data from the event
-    ktx = event.ktx;
-    kty = event.kty;
-    x = event.x;
-    kt2 = ktx*ktx + kty+kty;
-    weight = event.weight;
-    q = event.scale;
-    flavour = event.flavour;
+    // get the parton data
+    ktx = part.ktx;
+    kty = part.kty;
+    lx = log(part.x);
+    lkt2 = log(ktx*ktx + kty*kty);
+    weightl = part.weight / part.x; // log scale weight
+    flavour = part.flavour;
 
-    // fill the grid of the corresponding flavour
-    switch (flavour)
+    lq2old = log(q2old);
+    lq2next = log(q2next);
+
+    // fill the grid of the corresponding flavour, at each eligible scale : 
+    // the parton is put in each scale bin [q2_i, q2_i+1] provided it 
+    // existed up to scale q_i
+    ind = 0;
+    while ((m_q2bins[i] < lq2next) && (ind <=50))
     {
-    case 0:
-      gluongrid->Fill(log(x),log(kt2),log(q),weight/x); break;
-    case 1:
-      downgrid->Fill(log(x),log(kt2),log(q),weight/x); break;
-    case -1:
-      adowngrid->Fill(log(x),log(kt2),log(q),weight/x); break;
-    case 2:
-      upgrid->Fill(log(x),log(kt2),log(q),weight/x); break;
-    case -2:
-      aupgrid->Fill(log(x),log(kt2),log(q),weight/x); break;
-    case 3:
-      strangegrid->Fill(log(x),log(kt2),log(q),weight/x); break;
-    case -3:
-      astrangegrid->Fill(log(x),log(kt2),log(q),weight/x); break;
-    case 4:
-      charmgrid->Fill(log(x),log(kt2),log(q),weight/x); break;
-    case -4:
-      acharmgrid->Fill(log(x),log(kt2),log(q),weight/x); break;
-    case 5:
-      bottomgrid->Fill(log(x),log(kt2),log(q),weight/x); break;
-    case -5:
-      abottomgrid->Fill(log(x),log(kt2),log(q),weight/x); break;
-    case 6:
-      topgrid->Fill(log(x),log(kt2),log(q),weight/x); break;
-    case -6:
-      atopgrid->Fill(log(x),log(kt2),log(q),weight/x); break;
-    case 7:
-      photongrid->Fill(log(x),log(kt2),log(q),weight/x); break;
-    case 8:
-      Zgrid->Fill(log(x),log(kt2),log(q),weight/x); break;
-    case 9:
-      Wminusgrid->Fill(log(x),log(kt2),log(q),weight/x); break;
-    case 10:
-      Wplusgrid->Fill(log(x),log(kt2),log(q),weight/x); break;
-    case 11:
-      Higgsgrid->Fill(log(x),log(kt2),log(q),weight/x); break;
-    }  
+      if (lq2old <= m_q2bins[i]) {
+        lq2 = m_q2binmids[i];  // middle of the bin [q2_i, q2_i+1]
+        switch (flavour)
+        {
+        case 0:
+          gluongrid->Fill(lx, lkt2, lq2, weightl); break;
+        case 1:
+          downgrid->Fill(lx, lkt2, lq2, weightl); break;
+        case -1:
+          adowngrid->Fill(lx, lkt2, lq2, weightl); break;
+        case 2:
+          upgrid->Fill(lx, lkt2, lq2, weightl); break;
+        case -2:
+          aupgrid->Fill(lx, lkt2, lq2, weightl); break;
+        case 3:
+          strangegrid->Fill(lx, lkt2, lq2, weightl); break;
+        case -3:
+          astrangegrid->Fill(lx, lkt2, lq2, weightl); break;
+        case 4:
+          charmgrid->Fill(lx, lkt2, lq2, weightl); break;
+        case -4:
+          acharmgrid->Fill(lx, lkt2, lq2, weightl); break;
+        case 5:
+          bottomgrid->Fill(lx, lkt2, lq2, weightl); break;
+        case -5:
+          abottomgrid->Fill(lx, lkt2, lq2, weightl); break;
+        case 6:
+          topgrid->Fill(lx, lkt2, lq2, weightl); break;
+        case -6:
+          atopgrid->Fill(lx, lkt2, lq2, weightl); break;
+        }
+      }
+      ind += 1;
+    }    
 }
+
